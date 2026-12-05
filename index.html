@@ -641,7 +641,7 @@ var SB_URL = "https://TU-PROYECTO.supabase.co", SB_KEY = "TU_LLAVE_PUBLICABLE";
       var s = r.data && r.data.session; if(!s){ me = null; return }
       return sb.from("profiles").select("*").eq("id", s.user.id).maybeSingle().then(function(p){
         if(p.data) me = {id: p.data.id, name: p.data.name || s.user.email, role: p.data.role};
-        else { me = null; sb.auth.signOut() }
+        else { me = null; say(p.error ? "No se pudo leer tu perfil: " + p.error.message : "Tu cuenta no tiene acceso. Pide al administrador que te lo dé."); sb.auth.signOut() }
       });
     });
   }
@@ -678,6 +678,15 @@ var SB_URL = "https://TU-PROYECTO.supabase.co", SB_KEY = "TU_LLAVE_PUBLICABLE";
       t.appendChild(tb); box.innerHTML = ""; box.appendChild(t);
     });
   }
+  function authMsg(e, reg){
+    var c = e.code || "", m = (e.message || "").toLowerCase();
+    if(c === "email_not_confirmed" || m.indexOf("not confirmed") > -1) return "Tu correo no está confirmado. Revisa tu bandeja de entrada (y el spam) y abre el enlace de confirmación.";
+    if(c === "invalid_credentials" || m.indexOf("invalid login") > -1) return "Correo o contraseña incorrectos.";
+    if(c === "user_already_exists" || m.indexOf("already registered") > -1) return "Ese correo ya tiene cuenta. Usa Ingresar.";
+    if(c === "over_email_send_rate_limit" || m.indexOf("rate limit") > -1) return "Demasiados intentos. Espera unos minutos y prueba de nuevo.";
+    if(m.indexOf("fetch") > -1 || m.indexOf("network") > -1) return "No se pudo conectar con Supabase. Revisa que SB_URL y SB_KEY sean los de tu proyecto.";
+    return (reg ? "No se pudo crear la cuenta: " : "No se pudo ingresar: ") + e.message;
+  }
   function openAuth(reg){
     $("nl").hidden = !reg;
     $("atitle").textContent = $("asub").textContent = reg ? "Crear cuenta" : "Ingresar";
@@ -699,7 +708,7 @@ var SB_URL = "https://TU-PROYECTO.supabase.co", SB_KEY = "TU_LLAVE_PUBLICABLE";
     if(pw.length < 8){ er.textContent = "La contraseña debe tener al menos 8 caracteres."; return }
     if(reg && nm.length < 2){ er.textContent = "Escribe tu nombre (mínimo 2 letras)."; return }
     (reg ? sb.auth.signUp({email: em, password: pw, options: {data: {name: nm}}}) : sb.auth.signInWithPassword({email: em, password: pw})).then(function(r){
-      if(r.error){ er.textContent = reg ? "No se pudo crear la cuenta: " + r.error.message : "Correo o contraseña incorrectos."; return }
+      if(r.error){ er.textContent = authMsg(r.error, reg); return }
       if(reg && !r.data.session){ er.textContent = "Cuenta creada. Revisa tu correo para confirmarla y luego ingresa."; return }
       $("authov").hidden = true; start();
     });
