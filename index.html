@@ -140,6 +140,7 @@ input:focus{border-color:var(--g2);outline:none}
 .sack.part{opacity:.45}
 @keyframes pop{from{transform:scale(0) translateY(14px)}to{transform:none}}
 .msg{color:var(--cherry);font-size:14px;min-height:20px}
+.good{color:var(--g2);font-weight:700}.bad2{color:var(--cherry);font-weight:700}
 
 footer{background:var(--soil);color:#e9dccd;padding:44px 24px;text-align:center;font-size:15px}
 footer b{font-family:var(--serif);font-size:22px;color:#fff;display:block;margin-bottom:6px}
@@ -190,7 +191,7 @@ footer b{font-family:var(--serif);font-size:22px;color:#fff;display:block;margin
 
 <section class="sec" id="lotes">
   <h2 class="rv">Tus lotes de <span data-p="l">café</span></h2>
-  <p class="lead rv">Ponle nombre a tu producto, agrega o quita lotes y edita sus datos y ponles una foto. Se guarda en este navegador. El botón GPS envía las coordenadas a Open-Meteo y BigDataCloud para obtener la altura y el departamento.</p>
+  <p class="lead rv">Ponle nombre a tu producto, agrega o quita lotes y edita sus datos y ponles una foto. Los datos se guardan en la nube (Supabase). El botón GPS envía las coordenadas a Open-Meteo y BigDataCloud para obtener la altura y el departamento.</p>
   <div class="tools rv">
     <label for="prod">¿Qué producto cultivas?<input id="prod" maxlength="30" autocomplete="off" value="Café"></label>
     <button class="btn2" id="add" type="button">Agregar lote</button>
@@ -234,6 +235,28 @@ footer b{font-family:var(--serif);font-size:22px;color:#fff;display:block;margin
       <small id="nota"></small>
     </div>
   </div>
+  <div class="calc rv" id="mkt" style="margin-top:20px">
+    <div>
+      <h3 style="font-size:24px;margin-bottom:6px">Precio de mercado en Colombia</h3>
+      <p class="lead" style="font-size:15px;margin-bottom:16px">Precio interno de referencia de la Federación Nacional de Cafeteros para café pergamino seco, por carga de 125 kg.</p>
+      <label for="mp">Precio de referencia por carga (COP)<input id="mp" type="number" min="1" max="100000000" step="any" inputmode="decimal"></label>
+      <label for="md">Fecha del dato<input id="md" type="date"></label>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn2" id="usemp" type="button">Usar este precio en la calculadora</button>
+        <a class="btn2" href="https://federaciondecafeteros.org/" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block">Ver el precio de hoy en la FNC</a>
+      </div>
+      <small id="mstale" style="display:block;margin-top:12px;color:#5c6b5c"></small>
+    </div>
+    <div class="res" aria-live="polite">
+      <small>Tu venta con el precio de mercado</small>
+      <div class="big cargas" id="mvm">$ 0</div>
+      <small>Tu venta con el precio que escribiste</small>
+      <div class="big cargas" id="mvy">$ 0</div>
+      <div id="mdf"></div>
+      <small id="mnote" style="display:block;margin-top:10px"></small>
+      <small style="display:block;margin-top:10px">La referencia es para pergamino seco con factor de rendimiento 94. Lo que te pagan puede variar según el punto de compra, la calidad y los programas de café especial.</small>
+    </div>
+  </div>
 </section>
 
 <section class="sec" id="usuarios" hidden>
@@ -259,7 +282,10 @@ footer b{font-family:var(--serif);font-size:22px;color:#fff;display:block;margin
   © 2026 Emanuel Valencia C · Viterbo, Caldas, Colombia
 </footer>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
 <script>
+/* CONFIGURACIÓN DE SUPABASE: pega aquí la URL de tu proyecto y tu llave publicable (sb_publishable_...). Nunca pongas la llave secreta. */
+var SB_URL = "https://TU-PROYECTO.supabase.co", SB_KEY = "TU_LLAVE_PUBLICABLE";
 (function(){
   var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var $ = function(id){ return document.getElementById(id) };
@@ -317,6 +343,7 @@ footer b{font-family:var(--serif);font-size:22px;color:#fff;display:block;margin
     msg.textContent = "";
     $("cl").textContent = n2.format(kc);
     var cargas = kg / kc;
+    last = {kg: kg, pr: pr, kc: kc}; renderMkt();
     tween($("valor"), cargas * pr, function(v){ return cop.format(v) });
     tween($("cargas"), cargas, function(v){ return n2.format(v) });
     var box = $("sacks"), full = Math.floor(cargas), part = cargas - full > 0.001, shown = Math.min(24, full + (part ? 1 : 0));
@@ -333,18 +360,25 @@ footer b{font-family:var(--serif);font-size:22px;color:#fff;display:block;margin
   $("pr").addEventListener("input", calc);
 
   /* Producto y lotes editables */
-  var KEY = "cosecha_finca_v1", MAXL = 12;
-  var state = {prod:"Café", kc:125, next:4, lots:[
-    {id:1,n:"La Esperanza",v:"Castillo",ha:2.5,kg:730},
-    {id:2,n:"El Mirador",v:"Caturra",ha:1.2,kg:330},
-    {id:3,n:"Buenavista",v:"Colombia",ha:3,kg:980}]};
-  try{
-    var sv = JSON.parse(localStorage.getItem(KEY));
-    if(sv && typeof sv.prod === "string" && Array.isArray(sv.lots) && sv.lots.every(function(l){ return l && typeof l.n === "string" && typeof l.v === "string" && isFinite(l.ha) && isFinite(l.kg) && isFinite(l.id) })){
-      state = sv; if(!isFinite(state.next)) state.next = 1000; if(!(state.kc >= 1)) state.kc = 125;
-    }
-  }catch(e){}
-  function persist(){ try{ localStorage.setItem(KEY, JSON.stringify(state)) }catch(e){} }
+  var MAXL = 12, state = {prod:"Café", kc:125, lots:[]}, heroPath = null, timers = {};
+  var sb = window.supabase && SB_KEY.indexOf("TU_") !== 0 ? window.supabase.createClient(SB_URL, SB_KEY) : null;
+  function say(m){ lmsg.textContent = m || "" }
+  function chk(r){ if(r && r.error) say("No se pudo guardar: " + r.error.message) }
+  function later(k, f){ clearTimeout(timers[k]); timers[k] = setTimeout(f, 500) }
+  function nn(v){ return v == null ? null : v }
+  function saveSettings(){
+    if(!sb || role() !== "admin") return;
+    later("s", function(){ sb.from("settings").update({prod: state.prod, kc: state.kc, mp: mkt.p, md: mkt.d, hero_path: heroPath}).eq("id", 1).then(chk) });
+  }
+  function saveLot(l){
+    if(!sb || !me) return;
+    later("l" + l.id, function(){
+      var u = {kg: l.kg, dep: l.dep || null, alt: nn(l.alt), lat: nn(l.lat), lng: nn(l.lng), city: l.city || null, foto_path: l.foto_path || null};
+      (role() === "admin" ? sb.from("lotes").update(Object.assign({n: l.n, v: l.v, ha: l.ha}, u)).eq("id", l.id)
+        : sb.rpc("lote_registro", {p_id: l.id, p_kg: u.kg, p_dep: u.dep, p_alt: u.alt, p_lat: u.lat, p_lng: u.lng, p_city: u.city, p_foto: u.foto_path})).then(chk);
+    });
+  }
+  function persist(l){ if(l && l.id) saveLot(l); else saveSettings() }
 
   var grid = $("grid"), lmsg = $("lmsg"), armed = null, armT;
   var nf = new Intl.NumberFormat("es-CO", {maximumFractionDigits:1});
@@ -380,13 +414,13 @@ footer b{font-family:var(--serif);font-size:22px;color:#fff;display:block;margin
       '<button class="btn2 del" type="button">Quitar lote</button><input type="file" accept="image/*" hidden>';
     var ins = c.querySelectorAll("input"), msg = c.querySelector(".msg");
     ins[0].value = l.n; ins[1].value = l.v; ins[2].value = l.ha; ins[3].value = l.kg;
-    ins[0].addEventListener("input", function(){ l.n = ins[0].value; persist(); var im = c.querySelector(".pic img"); if(im) im.alt = "Foto del lote " + l.n });
-    ins[1].addEventListener("input", function(){ l.v = ins[1].value; persist() });
+    ins[0].addEventListener("input", function(){ l.n = ins[0].value; persist(l); var im = c.querySelector(".pic img"); if(im) im.alt = "Foto del lote " + l.n });
+    ins[1].addEventListener("input", function(){ l.v = ins[1].value; persist(l) });
     function num(inp, key, min, max, text){
       inp.addEventListener("input", function(){
         var v = Number(inp.value);
         if(inp.value === "" || !isFinite(v) || v < min || v > max){ msg.textContent = text; return }
-        msg.textContent = ""; l[key] = v; persist(); refresh();
+        msg.textContent = ""; l[key] = v; persist(l); refresh();
       });
     }
     num(ins[2], "ha", 0.01, 10000, "Las hectáreas deben estar entre 0,01 y 10.000.");
@@ -400,8 +434,12 @@ footer b{font-family:var(--serif);font-size:22px;color:#fff;display:block;margin
         disarm(); armed = l.id; b.textContent = "Confirmar"; b.classList.add("arm");
         clearTimeout(armT); armT = setTimeout(disarm, 3000); return;
       }
-      state.lots = state.lots.filter(function(x){ return x.id !== l.id }); try{ localStorage.removeItem(IK + l.id) }catch(e){}
-      armed = null; persist(); render();
+      armed = null;
+      sb.from("lotes").delete().eq("id", l.id).then(function(r){
+        if(r.error){ say("No se pudo quitar el lote: " + r.error.message); return }
+        if(l.foto_path) sb.storage.from("fincas").remove([l.foto_path]);
+        state.lots = state.lots.filter(function(x){ return x.id !== l.id }); render();
+      });
     });
     return c;
   }
@@ -422,10 +460,13 @@ footer b{font-family:var(--serif);font-size:22px;color:#fff;display:block;margin
   $("add").addEventListener("click", function(){
     if(state.lots.length >= MAXL){ lmsg.textContent = "Puedes tener hasta " + MAXL + " lotes."; return }
     lmsg.textContent = "";
-    state.lots.push({id: state.next++, n: "Lote " + (state.lots.length + 1), v: "", ha: 1, kg: 0});
-    persist(); render();
-    var nm = grid.querySelectorAll(".lote .nm"), last = nm[nm.length - 1];
-    if(last){ last.focus(); last.select() }
+    if(!sb) return;
+    sb.from("lotes").insert({n: "Lote " + (state.lots.length + 1), v: "", ha: 1, kg: 0}).select().single().then(function(r){
+      if(r.error){ say("No se pudo crear el lote: " + r.error.message); return }
+      state.lots.push(r.data); render();
+      var nm = grid.querySelectorAll(".lote .nm"), ln = nm[nm.length - 1];
+      if(ln){ ln.focus(); ln.select() }
+    });
   });
   var pi = $("prod");
   pi.value = state.prod;
@@ -489,11 +530,11 @@ footer b{font-family:var(--serif);font-size:22px;color:#fff;display:block;margin
         out.appendChild(document.createTextNode("\n")); out.appendChild(link);
       }
     }
-    dep.addEventListener("change", function(){ l.dep = dep.value; persist(); show() });
+    dep.addEventListener("change", function(){ l.dep = dep.value; persist(l); show() });
     alt.addEventListener("input", function(){
       var v = Number(alt.value);
       if(alt.value === "") delete l.alt; else if(isFinite(v) && v >= 0 && v <= 6000) l.alt = Math.round(v); else return;
-      persist(); show();
+      persist(l); show();
     });
     gps.addEventListener("click", function(){
       if(!navigator.geolocation){ out.textContent = "Tu navegador no permite la geolocalización."; return }
@@ -508,7 +549,7 @@ footer b{font-family:var(--serif);font-size:22px;color:#fff;display:block;margin
           if(r[0] && r[0].elevation && isFinite(r[0].elevation[0])) l.alt = Math.round(r[0].elevation[0]);
           if(r[1]){ l.city = r[1].city || r[1].locality || ""; var d = normDep(r[1].principalSubdivision); if(d) l.dep = d }
           dep.value = l.dep || ""; alt.value = l.alt == null ? "" : l.alt;
-          persist(); show(); gps.disabled = false;
+          persist(l); show(); gps.disabled = false;
         });
       }, function(e){
         gps.disabled = false;
@@ -519,10 +560,8 @@ footer b{font-family:var(--serif);font-size:22px;color:#fff;display:block;margin
     show();
   }
 
-  /* Imágenes: foto por lote e imagen de portada (se comprimen y se guardan en el navegador) */
-  var IK = "cosecha_img_", HK = "cosecha_hero_v1";
-  function getImg(k){ try{ return localStorage.getItem(k) }catch(e){ return null } }
-  function setImg(k, v){ try{ localStorage.setItem(k, v); return true }catch(e){ return false } }
+  /* Imágenes: Supabase Storage (bucket público "fincas") */
+  function urlOf(path){ return path && sb ? sb.storage.from("fincas").getPublicUrl(path).data.publicUrl : null }
   function readImg(file, maxW, q){
     return new Promise(function(res, rej){
       if(!file || !/^image\//.test(file.type)){ rej("Elige un archivo de imagen (JPG, PNG o WebP)."); return }
@@ -533,104 +572,121 @@ footer b{font-family:var(--serif);font-size:22px;color:#fff;display:block;margin
         cv.width = Math.round(im.width * s); cv.height = Math.round(im.height * s);
         cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height);
         cx.drawImage(im, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
-        res(cv.toDataURL("image/jpeg", q));
+        cv.toBlob(function(b){ b ? res(b) : rej("No pude procesar la imagen.") }, "image/jpeg", q);
       };
       im.onerror = function(){ URL.revokeObjectURL(url); rej("No pude leer esa imagen. Prueba con un JPG o PNG.") };
       im.src = url;
     });
   }
-  var NOSPACE = "No hay espacio en el navegador para guardar la imagen. Quita otras fotos o usa una más pequeña.";
+  var NOSPACE = "No se pudo subir la imagen. Revisa tu conexión o usa una más pequeña.";
+  function upload(prefix, blob){
+    if(!sb) return Promise.reject("Falta conectar Supabase.");
+    var path = prefix + "-" + Date.now() + ".jpg";
+    return sb.storage.from("fincas").upload(path, blob, {contentType: "image/jpeg"}).then(function(r){ if(r.error) throw r.error; return path });
+  }
+  function dropFile(path){ if(path && sb) sb.storage.from("fincas").remove([path]) }
+  function errTxt(e){ return typeof e === "string" ? e : NOSPACE }
   function setupPic(l, c, can){
     var img = c.querySelector(".pic img"), ph = c.querySelector(".pic span"), add = c.querySelector(".pbtn"),
         del = c.querySelector(".pdel"), f = c.querySelector("input[type=file]"), msg = c.querySelector(".msg");
     function show(){
-      var d = getImg(IK + l.id);
+      var d = urlOf(l.foto_path);
       img.hidden = !d; ph.hidden = !!d; if(d) img.src = d;
       img.alt = "Foto del lote " + l.n; add.textContent = d ? "Cambiar foto" : "Agregar foto"; del.hidden = !d || !can;
     }
     add.hidden = !can;
     add.addEventListener("click", function(){ f.click() });
     f.addEventListener("change", function(){
-      readImg(f.files[0], 800, .75).then(function(d){
-        if(setImg(IK + l.id, d)){ msg.textContent = ""; show() } else msg.textContent = NOSPACE;
-      }).catch(function(e){ msg.textContent = e });
+      readImg(f.files[0], 800, .75).then(function(b){ return upload("lote-" + l.id, b) }).then(function(path){
+        dropFile(l.foto_path); l.foto_path = path; saveLot(l); msg.textContent = ""; show();
+      }).catch(function(e){ msg.textContent = errTxt(e) });
       f.value = "";
     });
-    del.addEventListener("click", function(){ try{ localStorage.removeItem(IK + l.id) }catch(e){} show() });
+    del.addEventListener("click", function(){ dropFile(l.foto_path); l.foto_path = null; saveLot(l); show() });
     show();
   }
   function applyHero(){
-    var d = getImg(HK), adm = role() === "admin";
+    var d = urlOf(heroPath), adm = role() === "admin";
     $("top").style.backgroundImage = d ? 'url("' + d + '")' : "";
     $("heroimg").hidden = !adm; $("herodel").hidden = !adm || !d;
   }
   $("heroimg").addEventListener("click", function(){ $("herof").click() });
   $("herof").addEventListener("change", function(){
     var f = $("herof"), hm = $("hmsg"); hm.textContent = "";
-    readImg(f.files[0], 1600, .75).then(function(d){
-      if(setImg(HK, d)) applyHero(); else hm.textContent = NOSPACE;
-    }).catch(function(e){ hm.textContent = e });
+    readImg(f.files[0], 1600, .75).then(function(b){ return upload("hero", b) }).then(function(path){
+      dropFile(heroPath); heroPath = path; saveSettings(); applyHero();
+    }).catch(function(e){ hm.textContent = errTxt(e) });
     f.value = "";
   });
-  $("herodel").addEventListener("click", function(){ try{ localStorage.removeItem(HK) }catch(e){} applyHero() });
+  $("herodel").addEventListener("click", function(){ dropFile(heroPath); heroPath = null; saveSettings(); applyHero() });
 
-  /* Roles: usuario y administrador (solo en la interfaz, sin servidor) */
-  var UK = "cosecha_users_v1", SK = "cosecha_sess_v1", users = [], sess = null, me = null;
-  try{ users = JSON.parse(localStorage.getItem(UK)) || []; if(!Array.isArray(users)) users = []; sess = localStorage.getItem(SK) }catch(e){}
-  function saveU(){ try{ localStorage.setItem(UK, JSON.stringify(users)) }catch(e){} }
+  /* Cuentas y roles con Supabase Auth: el rol vive en la tabla profiles y lo protege RLS */
+  var me = null;
   function role(){ return me ? me.role : null }
-  async function sha(s){
-    try{ var b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
-      return Array.from(new Uint8Array(b)).map(function(v){ return v.toString(16).padStart(2, "0") }).join("") }
-    catch(e){ return btoa(unescape(encodeURIComponent(s))) }
-  }
   function applyRole(){
-    me = users.filter(function(u){ return u.email === sess })[0] || null;
     var adm = role() === "admin";
     ["calculadora","usuarios","navu","navc","ctac","add"].forEach(function(id){ $(id).hidden = !adm });
     $("prod").disabled = !adm;
     $("login").textContent = me ? "Salir" : "Ingresar";
     $("who").textContent = me ? me.name + " · " + (adm ? "administrador" : "usuario") : "";
-    $("rolenote").textContent = !me ? "Estás en modo lectura. Ingresa para registrar kilos o administrar los lotes."
+    $("rolenote").textContent = !sb ? "Falta conectar Supabase: pon la URL y la llave de tu proyecto en SB_URL y SB_KEY, al inicio del script."
+      : !me ? "Estás en modo lectura. Ingresa para registrar kilos o administrar los lotes."
       : adm ? "Rol administrador: control total de lotes, producto, ventas y usuarios."
       : "Rol usuario: puedes registrar kilos y ubicar los lotes con GPS.";
     applyHero(); render(); if(adm) renderUsers();
   }
-  function renderUsers(){
-    var box = $("ulist"), t = document.createElement("table"), tb = document.createElement("tbody");
-    t.className = "ut"; t.innerHTML = "<thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th></th></tr></thead>";
-    users.forEach(function(u){
-      var tr = document.createElement("tr"), td = [0,1,2,3].map(function(){ return tr.appendChild(document.createElement("td")) });
-      td[0].textContent = u.name; td[1].textContent = u.email;
-      var sel = document.createElement("select"); sel.setAttribute("aria-label", "Rol de " + u.name);
-      sel.innerHTML = '<option value="user">Usuario</option><option value="admin">Administrador</option>'; sel.value = u.role;
-      sel.addEventListener("change", function(){
-        if(u.role === "admin" && sel.value !== "admin" && users.filter(function(v){ return v.role === "admin" }).length < 2){
-          sel.value = "admin"; $("umsg").textContent = "Debe quedar al menos un administrador."; return;
-        }
-        u.role = sel.value; saveU(); $("umsg").textContent = ""; if(u === me) applyRole(); else renderUsers();
+  function loadMe(){
+    if(!sb){ me = null; return Promise.resolve() }
+    return sb.auth.getSession().then(function(r){
+      var s = r.data && r.data.session; if(!s){ me = null; return }
+      return sb.from("profiles").select("*").eq("id", s.user.id).maybeSingle().then(function(p){
+        if(p.data) me = {id: p.data.id, name: p.data.name || s.user.email, role: p.data.role};
+        else { me = null; sb.auth.signOut() }
       });
-      td[2].appendChild(sel);
-      var d = document.createElement("button"); d.type = "button"; d.className = "btn2"; d.textContent = "Eliminar"; d.disabled = u === me;
-      d.style.cssText = "font-size:14px;padding:6px 14px";
-      d.addEventListener("click", function(){
-        if(d.dataset.a !== "1"){ d.dataset.a = "1"; d.classList.add("arm"); d.textContent = "Confirmar";
-          setTimeout(function(){ d.dataset.a = ""; d.classList.remove("arm"); d.textContent = "Eliminar" }, 3000); return }
-        users = users.filter(function(v){ return v !== u }); saveU(); renderUsers();
-      });
-      td[3].appendChild(d); tb.appendChild(tr);
     });
-    t.appendChild(tb); box.innerHTML = ""; box.appendChild(t);
+  }
+  function renderUsers(){
+    sb.from("profiles").select("*").order("name").then(function(r){
+      if(r.error){ $("umsg").textContent = r.error.message; return }
+      var users = r.data, box = $("ulist"), t = document.createElement("table"), tb = document.createElement("tbody");
+      t.className = "ut"; t.innerHTML = "<thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th></th></tr></thead>";
+      users.forEach(function(u){
+        var tr = document.createElement("tr"), td = [0,1,2,3].map(function(){ return tr.appendChild(document.createElement("td")) });
+        td[0].textContent = u.name; td[1].textContent = u.email || "";
+        var sel = document.createElement("select"); sel.setAttribute("aria-label", "Rol de " + u.name);
+        sel.innerHTML = '<option value="user">Usuario</option><option value="admin">Administrador</option>'; sel.value = u.role;
+        sel.addEventListener("change", function(){
+          if(u.role === "admin" && sel.value !== "admin" && users.filter(function(v){ return v.role === "admin" }).length < 2){
+            sel.value = "admin"; $("umsg").textContent = "Debe quedar al menos un administrador."; return;
+          }
+          sb.from("profiles").update({role: sel.value}).eq("id", u.id).then(function(x){
+            if(x.error){ $("umsg").textContent = x.error.message; return }
+            $("umsg").textContent = "";
+            if(u.id === me.id){ me.role = sel.value; applyRole() } else renderUsers();
+          });
+        });
+        td[2].appendChild(sel);
+        var d = document.createElement("button"); d.type = "button"; d.className = "btn2"; d.textContent = "Quitar acceso"; d.disabled = u.id === me.id;
+        d.style.cssText = "font-size:14px;padding:6px 14px";
+        d.addEventListener("click", function(){
+          if(d.dataset.a !== "1"){ d.dataset.a = "1"; d.classList.add("arm"); d.textContent = "Confirmar";
+            setTimeout(function(){ d.dataset.a = ""; d.classList.remove("arm"); d.textContent = "Quitar acceso" }, 3000); return }
+          sb.from("profiles").delete().eq("id", u.id).then(function(x){ if(x.error) $("umsg").textContent = x.error.message; else renderUsers() });
+        });
+        td[3].appendChild(d); tb.appendChild(tr);
+      });
+      t.appendChild(tb); box.innerHTML = ""; box.appendChild(t);
+    });
   }
   function openAuth(reg){
     $("nl").hidden = !reg;
     $("atitle").textContent = $("asub").textContent = reg ? "Crear cuenta" : "Ingresar";
     $("aswap").textContent = reg ? "Ya tengo cuenta" : "Crear cuenta";
-    $("ahint").textContent = reg && !users.length ? "La primera cuenta que se crea será la del administrador." : "";
+    $("ahint").textContent = reg ? "Tu cuenta será de tipo usuario. El administrador puede cambiar tu rol." : "";
     $("aerr").textContent = ""; $("aform").reset(); $("authov").hidden = false; (reg ? $("an") : $("ae")).focus();
   }
   $("login").addEventListener("click", function(){
-    if(me){ sess = null; try{ localStorage.removeItem(SK) }catch(e){} applyRole() } else openAuth(!users.length);
+    if(me) sb.auth.signOut().then(function(){ me = null; applyRole() }); else openAuth(false);
   });
   $("aswap").addEventListener("click", function(){ openAuth($("nl").hidden) });
   $("aclose").addEventListener("click", function(){ $("authov").hidden = true });
@@ -638,20 +694,62 @@ footer b{font-family:var(--serif);font-size:22px;color:#fff;display:block;margin
   $("aform").addEventListener("submit", function(ev){
     ev.preventDefault();
     var reg = !$("nl").hidden, em = $("ae").value.trim().toLowerCase(), pw = $("ap").value, nm = $("an").value.trim(), er = $("aerr");
+    if(!sb){ er.textContent = "Falta conectar Supabase."; return }
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em)){ er.textContent = "Escribe un correo válido."; return }
     if(pw.length < 8){ er.textContent = "La contraseña debe tener al menos 8 caracteres."; return }
     if(reg && nm.length < 2){ er.textContent = "Escribe tu nombre (mínimo 2 letras)."; return }
-    sha(em + ":" + pw).then(function(h){
-      if(reg){
-        if(users.some(function(u){ return u.email === em })){ er.textContent = "Ese correo ya tiene cuenta."; return }
-        users.push({name:nm, email:em, h:h, role: users.length ? "user" : "admin"}); saveU();
-      } else if(!users.some(function(u){ return u.email === em && u.h === h })){ er.textContent = "Correo o contraseña incorrectos."; return }
-      sess = em; try{ localStorage.setItem(SK, em) }catch(e){}
-      $("authov").hidden = true; applyRole();
+    (reg ? sb.auth.signUp({email: em, password: pw, options: {data: {name: nm}}}) : sb.auth.signInWithPassword({email: em, password: pw})).then(function(r){
+      if(r.error){ er.textContent = reg ? "No se pudo crear la cuenta: " + r.error.message : "Correo o contraseña incorrectos."; return }
+      if(reg && !r.data.session){ er.textContent = "Cuenta creada. Revisa tu correo para confirmarla y luego ingresa."; return }
+      $("authov").hidden = true; start();
     });
   });
 
+  /* Precio de mercado: referencia de la FNC (se actualiza a mano; avisa si está desactualizado) */
+  var last = null, mkt = {p: 2175000, d: "2026-11-27"};
+  $("mp").value = mkt.p; $("md").value = mkt.d;
+  function renderMkt(){
+    var mp = Number($("mp").value), d = $("md").value, dt = d ? new Date(d + "T12:00:00") : null;
+    var days = dt && !isNaN(dt) ? (Date.now() - dt) / 864e5 : null, df = $("mdf");
+    $("mstale").textContent = days === null ? "Escribe la fecha del dato."
+      : days > 3 ? "Este precio tiene " + Math.floor(days) + " días. Actualízalo con el dato más reciente de la Federación antes de decidir."
+      : "Dato del " + dt.toLocaleDateString("es-CO", {day:"numeric", month:"long", year:"numeric"}) + ". Fuente: Federación Nacional de Cafeteros.";
+    if(!last || !(mp > 0) || mp > 1e8){
+      $("mvm").textContent = $("mvy").textContent = "$ 0"; df.textContent = "";
+      $("mnote").textContent = "Escribe un precio de referencia y valores válidos arriba para comparar.";
+      return;
+    }
+    var mv = last.kg / 125 * mp, yv = last.kg / last.kc * last.pr, diff = yv - mv, pct = (last.pr / mp - 1) * 100;
+    $("mvm").textContent = cop.format(mv); $("mvy").textContent = cop.format(yv);
+    df.className = diff >= 0 ? "good" : "bad2";
+    df.textContent = Math.abs(diff) < 1 ? "Tu precio es igual al de referencia."
+      : (diff > 0 ? "Ganas " : "Dejas de ganar ") + cop.format(Math.abs(diff)) + " (" + n2.format(Math.abs(pct)) + " % " + (diff > 0 ? "por encima" : "por debajo") + " de la referencia).";
+    $("mnote").textContent = last.kc !== 125 ? "La referencia es por carga de 125 kg; el valor de mercado se calculó con esa base." : "";
+  }
+  ["mp", "md"].forEach(function(id){
+    $(id).addEventListener("input", function(){
+      var v = Number($("mp").value);
+      if(v > 0 && v <= 1e8 && $("md").value){ mkt = {p: v, d: $("md").value}; saveSettings() }
+      renderMkt();
+    });
+  });
+  $("usemp").addEventListener("click", function(){
+    var v = Number($("mp").value);
+    if(v > 0 && v <= 1e8){ $("pr").value = v; calc() }
+  });
+
+  function loadAll(){
+    if(!sb) return Promise.resolve();
+    return Promise.all([sb.from("settings").select("*").eq("id", 1).maybeSingle(), sb.from("lotes").select("*").order("id")]).then(function(r){
+      var s = r[0].data;
+      if(s){ state.prod = s.prod; state.kc = Number(s.kc); mkt = {p: Number(s.mp), d: s.md}; heroPath = s.hero_path }
+      if(r[1].error) say("No se pudieron cargar los lotes: " + r[1].error.message); else state.lots = r[1].data;
+      pi.value = state.prod; $("kc").value = state.kc; $("mp").value = mkt.p; $("md").value = mkt.d;
+    });
+  }
+  function start(){ return loadMe().then(loadAll).then(function(){ applyProd(); applyRole(); calc() }) }
   applyProd(); applyRole(); calc();
+  start();
 })();
 </script>
 </body>
